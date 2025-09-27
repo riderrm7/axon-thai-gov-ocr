@@ -1,5 +1,4 @@
-import { extractText, type ExtractionResult } from './extractor';
-import { verifyExtraction, type VerificationResult } from './verifier';
+import { processDocumentCombined, type CombinedResult } from './combined-processor';
 import { storage } from '../storage';
 import { type DocumentProcessResult } from '@shared/schema';
 import fs from 'fs';
@@ -26,16 +25,16 @@ export async function processDocument(
     while (currentRound <= MAX_ROUNDS) {
       console.log(`\n=== ROUND ${currentRound} ===`);
       
-      // Update processing status
+      // Update processing status for combined processing
       await storage.updateProcessingStatus(docId, {
         status: 'extracting',
         current_round: currentRound,
         accuracy: bestAccuracy,
-        message: `Round ${currentRound}: Extracting text with AI agent...`
+        message: `Round ${currentRound}: Processing with combined extraction and verification...`
       });
       
-      // Extraction Phase
-      const extractionResult: ExtractionResult = await extractText(
+      // Combined Extraction and Verification Phase (Single API Call)
+      const combinedResult: CombinedResult = await processDocumentCombined(
         filepath,
         filename,
         mimetype,
@@ -43,32 +42,16 @@ export async function processDocument(
         improvements
       );
       
-      // Update status for verification
-      await storage.updateProcessingStatus(docId, {
-        status: 'verifying',
-        current_round: currentRound,
-        accuracy: bestAccuracy,
-        message: `Round ${currentRound}: Verifying extraction accuracy...`
-      });
-      
-      // Verification Phase
-      const verificationResult: VerificationResult = await verifyExtraction(
-        filepath,
-        extractionResult.extracted_text,
-        filename,
-        currentRound
-      );
-      
-      const currentAccuracy = verificationResult.accuracy_score;
+      const currentAccuracy = combinedResult.verification_result.accuracy_score;
       
       // Record this round
       allRounds.push({
         round: currentRound,
         accuracy: currentAccuracy,
-        extraction_confidence: extractionResult.confidence,
-        verification_confidence: verificationResult.confidence,
+        extraction_confidence: combinedResult.extraction_confidence,
+        verification_confidence: combinedResult.verification_result.confidence,
         improvements_applied: [...improvements],
-        issues_found: verificationResult.issues_found,
+        issues_found: combinedResult.verification_result.issues_found,
         processing_time: new Date().toISOString()
       });
       
@@ -77,7 +60,7 @@ export async function processDocument(
       // Check if this is our best result
       if (currentAccuracy > bestAccuracy) {
         bestAccuracy = currentAccuracy;
-        bestExtraction = extractionResult.extracted_text;
+        bestExtraction = combinedResult.extracted_text;
       }
       
       // Check termination conditions
@@ -103,7 +86,7 @@ export async function processDocument(
       }
       
       // Prepare improvements for next round
-      improvements = verificationResult.improvements_suggested;
+      improvements = combinedResult.verification_result.improvements_suggested;
       
       // Update status for next round
       await storage.updateProcessingStatus(docId, {
