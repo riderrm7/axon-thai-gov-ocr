@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import FileUploadZone from './FileUploadZone';
 import AccuracyMeter from './AccuracyMeter';
@@ -6,22 +6,28 @@ import AgentStatusCard from './AgentStatusCard';
 import ProcessingRounds from './ProcessingRounds';
 import MarkdownPreview from './MarkdownPreview';
 import { ProcessingStatus } from '@shared/schema';
+import { apiClient, type ProcessingStatusResponse, type DocumentResult } from '@/lib/api';
+import { useToast } from '@/hooks/use-toast';
 
 interface ProcessingDashboardProps {
   onStatusChange?: (status: ProcessingStatus) => void;
 }
 
 export default function ProcessingDashboard({ onStatusChange }: ProcessingDashboardProps) {
-  // todo: remove mock functionality when integrating with real backend
   const [selectedFile, setSelectedFile] = useState<File | undefined>();
   const [isProcessing, setIsProcessing] = useState(false);
   const [currentAccuracy, setCurrentAccuracy] = useState(0);
   const [currentRound, setCurrentRound] = useState(1);
   const [extractorStatus, setExtractorStatus] = useState<'idle' | 'running' | 'completed' | 'error'>('idle');
   const [verifierStatus, setVerifierStatus] = useState<'idle' | 'running' | 'completed' | 'error'>('idle');
-  const [progress, setProgress] = useState(0);
   const [finalMarkdown, setFinalMarkdown] = useState('');
   const [processingCompleted, setProcessingCompleted] = useState(false);
+  const [currentDocId, setCurrentDocId] = useState<string | null>(null);
+  const [processingRounds, setProcessingRounds] = useState<any[]>([]);
+  const { toast } = useToast();
+  
+  // Polling for status updates
+  const pollingInterval = useRef<NodeJS.Timeout | null>(null);
 
   // todo: remove mock data when implementing real processing
   const mockRounds = [
@@ -87,86 +93,145 @@ export default function ProcessingDashboard({ onStatusChange }: ProcessingDashbo
 (นายสมชาย ใจดี)  
 อธิบดีกรมเทคโนโลยีสารสนเทศ`;
 
-  const handleFileSelect = (file: File) => {
-    console.log('Processing document:', file?.name);
+  // Cleanup polling on unmount
+  useEffect(() => {
+    return () => {
+      if (pollingInterval.current) {
+        clearInterval(pollingInterval.current);
+      }
+    };
+  }, []);
+
+  const handleFileSelect = async (file: File) => {
+    if (!file) {
+      // Reset state when file is removed
+      setSelectedFile(undefined);
+      setIsProcessing(false);
+      setProcessingCompleted(false);
+      setCurrentDocId(null);
+      setCurrentAccuracy(0);
+      setCurrentRound(1);
+      setFinalMarkdown('');
+      setProcessingRounds([]);
+      if (pollingInterval.current) {
+        clearInterval(pollingInterval.current);
+        pollingInterval.current = null;
+      }
+      return;
+    }
+
+    console.log('Processing document:', file.name);
     setSelectedFile(file);
     
-    if (file) {
-      // todo: replace with real API call to backend
-      simulateProcessing();
+    try {
+      setIsProcessing(true);
+      setProcessingCompleted(false);
+      setCurrentAccuracy(0);
+      setCurrentRound(1);
+      
+      // Upload the file and start processing
+      const uploadResponse = await apiClient.uploadDocument(file);
+      setCurrentDocId(uploadResponse.doc_id);
+      
+      toast({
+        title: 'Upload successful',
+        description: `${file.name} uploaded successfully. Processing started.`
+      });
+      
+      // Start polling for status updates
+      startPolling(uploadResponse.doc_id);
+      
+    } catch (error) {
+      console.error('Upload failed:', error);
+      toast({
+        title: 'Upload failed',
+        description: error instanceof Error ? error.message : 'Failed to upload file',
+        variant: 'destructive'
+      });
+      setIsProcessing(false);
     }
   };
 
-  const simulateProcessing = () => {
-    setIsProcessing(true);
-    setProcessingCompleted(false);
-    setExtractorStatus('running');
-    setVerifierStatus('idle');
-    setProgress(0);
-    setCurrentAccuracy(0);
+  const startPolling = (docId: string) => {
+    // Clear any existing polling
+    if (pollingInterval.current) {
+      clearInterval(pollingInterval.current);
+    }
     
-    // Notify parent component of status change
-    onStatusChange?.({
-      status: 'extracting',
-      current_round: 1,
-      accuracy: 0,
-      message: 'Starting extraction process...'
-    });
-
-    // Simulate extractor agent
-    const extractorInterval = setInterval(() => {
-      setProgress(prev => {
-        if (prev >= 100) {
-          clearInterval(extractorInterval);
-          setExtractorStatus('completed');
-          setCurrentAccuracy(78.5); // First round accuracy
+    // Poll every 2 seconds for status updates
+    pollingInterval.current = setInterval(async () => {
+      try {
+        const status = await apiClient.getProcessingStatus(docId);
+        updateUIFromStatus(status);
+        
+        // If processing is complete, get the final document
+        if (status.status === 'completed') {
+          clearInterval(pollingInterval.current!);
+          pollingInterval.current = null;
           
-          // Start verifier after small delay
-          setTimeout(() => {
-            setVerifierStatus('running');
-            setProgress(0);
+          try {
+            const document = await apiClient.getDocument(docId);
+            setFinalMarkdown(document.extracted_content);
+            setProcessingRounds(document.processing_rounds);
+            setProcessingCompleted(true);
+            setIsProcessing(false);
             
-            onStatusChange?.({
-              status: 'verifying',
-              current_round: 1,
-              accuracy: 78.5,
-              message: 'Verifying extraction accuracy...'
+            toast({
+              title: 'Processing complete!',
+              description: `Document processed with ${document.final_accuracy.toFixed(1)}% accuracy in ${document.rounds_completed} rounds.`,
+              variant: document.target_achieved ? 'default' : 'destructive'
             });
-            
-            const verifierInterval = setInterval(() => {
-              setProgress(prev => {
-                if (prev >= 100) {
-                  clearInterval(verifierInterval);
-                  setVerifierStatus('completed');
-                  
-                  // Complete processing after final round
-                  setTimeout(() => {
-                    setCurrentAccuracy(91.2); // Final accuracy
-                    setCurrentRound(4);
-                    setFinalMarkdown(sampleMarkdown);
-                    setProcessingCompleted(true);
-                    setIsProcessing(false);
-                    
-                    onStatusChange?.({
-                      status: 'completed',
-                      current_round: 4,
-                      accuracy: 91.2,
-                      message: 'Document processing completed successfully'
-                    });
-                  }, 1000);
-                  
-                  return 100;
-                }
-                return prev + 12;
-              });
-            }, 200);
-          }, 500);
+          } catch (error) {
+            console.error('Failed to get final document:', error);
+            toast({
+              title: 'Error retrieving document',
+              description: 'Processing completed but failed to retrieve final result.',
+              variant: 'destructive'
+            });
+          }
+        } else if (status.status === 'error') {
+          clearInterval(pollingInterval.current!);
+          pollingInterval.current = null;
+          setIsProcessing(false);
           
-          return 100;
+          toast({
+            title: 'Processing failed',
+            description: status.message,
+            variant: 'destructive'
+          });
         }
-        return prev + 8;
-      });
-    }, 150);
+        
+      } catch (error) {
+        console.error('Failed to get processing status:', error);
+        // Continue polling on API errors, but show a warning
+      }
+    }, 2000);
+  };
+
+  const updateUIFromStatus = (status: ProcessingStatusResponse) => {
+    setCurrentAccuracy(status.accuracy);
+    setCurrentRound(status.current_round);
+    
+    // Update agent statuses based on processing stage
+    if (status.status === 'extracting') {
+      setExtractorStatus('running');
+      setVerifierStatus('idle');
+    } else if (status.status === 'verifying') {
+      setExtractorStatus('completed');
+      setVerifierStatus('running');
+    } else if (status.status === 'tuning') {
+      setExtractorStatus('completed');
+      setVerifierStatus('completed');
+    } else if (status.status === 'completed') {
+      setExtractorStatus('completed');
+      setVerifierStatus('completed');
+    } else if (status.status === 'error') {
+      setExtractorStatus('error');
+      setVerifierStatus('error');
+    }
+    
+    // Notify parent component
+    onStatusChange?.(status);
   };
 
   if (!selectedFile && !isProcessing && !processingCompleted) {
@@ -223,7 +288,7 @@ export default function ProcessingDashboard({ onStatusChange }: ProcessingDashbo
             <AgentStatusCard
               type="extractor"
               status={extractorStatus}
-              progress={extractorStatus === 'running' ? progress : 100}
+              progress={extractorStatus === 'running' ? 50 : 100}
               message={extractorStatus === 'running' ? 'Processing Thai text and numerals...' : 
                       extractorStatus === 'completed' ? 'Successfully extracted content' : ''}
               confidence={extractorStatus === 'completed' ? 0.92 : undefined}
@@ -233,7 +298,7 @@ export default function ProcessingDashboard({ onStatusChange }: ProcessingDashbo
             <AgentStatusCard
               type="verifier"
               status={verifierStatus}
-              progress={verifierStatus === 'running' ? progress : 100}
+              progress={verifierStatus === 'running' ? 50 : 100}
               message={verifierStatus === 'running' ? 'Calculating accuracy scores...' : 
                       verifierStatus === 'completed' ? 'Accuracy validation complete' : 'Waiting for extraction'}
               confidence={verifierStatus === 'completed' ? 0.89 : undefined}
@@ -245,7 +310,22 @@ export default function ProcessingDashboard({ onStatusChange }: ProcessingDashbo
         {/* Middle Column - Processing Rounds */}
         <div className="lg:col-span-1">
           <ProcessingRounds 
-            rounds={mockRounds}
+            rounds={processingRounds.length > 0 ? processingRounds.map(round => ({
+              round: round.round,
+              status: round.round < currentRound ? 'completed' as const : 
+                     round.round === currentRound && isProcessing ? 'running' as const : 'pending' as const,
+              accuracy: round.accuracy || 0,
+              improvements: round.improvements_applied || [],
+              duration: round.processing_time ? '30s' : undefined
+            })) : [
+              {
+                round: 1,
+                status: currentRound > 1 ? 'completed' as const : isProcessing ? 'running' as const : 'pending' as const,
+                accuracy: currentRound > 1 ? currentAccuracy : 0,
+                improvements: [],
+                duration: currentRound > 1 ? '30s' : undefined
+              }
+            ]}
             currentRound={currentRound}
             targetAccuracy={90}
           />
