@@ -5,6 +5,8 @@ import AccuracyMeter from './AccuracyMeter';
 import AgentStatusCard from './AgentStatusCard';
 import ProcessingRounds from './ProcessingRounds';
 import MarkdownPreview from './MarkdownPreview';
+import FieldSeparatedView from './FieldSeparatedView';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ProcessingStatus } from '@shared/schema';
 import { apiClient, type ProcessingStatusResponse, type DocumentResult } from '@/lib/api';
 import { useToast } from '@/hooks/use-toast';
@@ -36,21 +38,42 @@ export default function ProcessingDashboard({ onStatusChange }: ProcessingDashbo
       status: 'completed' as const,
       accuracy: 78.5,
       improvements: ['Upscale 1.5x', 'Threshold adjustment'],
-      duration: '45s'
+      duration: '45s',
+      improvementDetails: {
+        preprocessing: ['Increased image resolution by 1.5x', 'Applied adaptive threshold filter', 'Enhanced contrast for Thai characters'],
+        ocr_settings: ['Enabled Thai language detection', 'Adjusted confidence threshold to 0.8', 'Activated Thai numeral recognition'],
+        suggestions: ['Focus on document header area', 'Improve line detection accuracy'],
+        accuracy_gain: 6.5,
+        processing_time: '45s'
+      }
     },
     {
       round: 2,
       status: 'completed' as const,
       accuracy: 84.2,
       improvements: ['Thai digit whitelist', 'Dual-OCR rescue'],
-      duration: '52s'
+      duration: '52s',
+      improvementDetails: {
+        preprocessing: ['Applied noise reduction filter', 'Enhanced edge detection for Thai text'],
+        ocr_settings: ['Enabled Thai digit whitelist (๐-๙)', 'Activated dual-OCR validation', 'Improved character segmentation'],
+        suggestions: ['Optimize table detection', 'Enhanced government seal recognition'],
+        accuracy_gain: 5.7,
+        processing_time: '52s'
+      }
     },
     {
       round: 3,
       status: 'running' as const,
       accuracy: 87.1,
       improvements: ['Dictionary enhancement', 'Deskew correction'],
-      duration: undefined
+      duration: undefined,
+      improvementDetails: {
+        preprocessing: ['Applied automatic deskew correction', 'Enhanced page border detection'],
+        ocr_settings: ['Loaded Thai government terms dictionary', 'Improved word-level validation'],
+        suggestions: ['Fine-tune character spacing', 'Optimize signature area detection'],
+        accuracy_gain: 2.9,
+        processing_time: 'In progress...'
+      }
     },
     {
       round: 4,
@@ -331,15 +354,40 @@ export default function ProcessingDashboard({ onStatusChange }: ProcessingDashbo
           />
         </div>
         
-        {/* Right Column - Markdown Preview */}
+        {/* Right Column - Document Preview with Tabs */}
         <div className="lg:col-span-1">
           {processingCompleted && finalMarkdown ? (
-            <MarkdownPreview 
-              markdown={finalMarkdown}
-              accuracy={currentAccuracy}
-              rounds={currentRound}
-              filename={selectedFile?.name?.replace(/\.[^/.]+$/, '.md') || 'document.md'}
-            />
+            <Tabs defaultValue="markdown" className="h-full flex flex-col">
+              <div className="flex-shrink-0 p-4 pb-0">
+                <TabsList className="grid w-full grid-cols-2">
+                  <TabsTrigger value="markdown" data-testid="tab-markdown">
+                    Markdown View
+                  </TabsTrigger>
+                  <TabsTrigger value="fields" data-testid="tab-fields">
+                    Field View
+                  </TabsTrigger>
+                </TabsList>
+              </div>
+              
+              <div className="flex-1 min-h-0">
+                <TabsContent value="markdown" className="h-full m-0 p-4 pt-2">
+                  <MarkdownPreview 
+                    markdown={finalMarkdown}
+                    accuracy={currentAccuracy}
+                    rounds={currentRound}
+                    filename={selectedFile?.name?.replace(/\.[^/.]+$/, '.md') || 'document.md'}
+                  />
+                </TabsContent>
+                
+                <TabsContent value="fields" className="h-full m-0 p-4 pt-2">
+                  <FieldSeparatedView
+                    markdown={finalMarkdown}
+                    filename={selectedFile?.name?.replace(/\.[^/.]+$/, '.json') || 'document.json'}
+                    accuracy={currentAccuracy}
+                  />
+                </TabsContent>
+              </div>
+            </Tabs>
           ) : (
             <Card className="h-full flex items-center justify-center" data-testid="card-preview-placeholder">
               <CardContent className="text-center space-y-3">
@@ -349,7 +397,7 @@ export default function ProcessingDashboard({ onStatusChange }: ProcessingDashbo
                 <div>
                   <h3 className="font-medium">Document Preview</h3>
                   <p className="text-sm text-muted-foreground">
-                    {isProcessing ? 'Processing document...' : 'Markdown preview will appear here'}
+                    {isProcessing ? 'Processing document...' : 'Document preview will appear here'}
                   </p>
                 </div>
               </CardContent>

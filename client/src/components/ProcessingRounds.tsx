@@ -1,7 +1,9 @@
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
-import { RefreshCw, CheckCircle, Clock, AlertTriangle } from 'lucide-react';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { RefreshCw, CheckCircle, Clock, AlertTriangle, Eye, TrendingUp, Settings } from 'lucide-react';
+import { useState } from 'react';
 
 interface ProcessingRound {
   round: number;
@@ -9,12 +11,139 @@ interface ProcessingRound {
   accuracy: number;
   improvements: string[];
   duration?: string;
+  improvementDetails?: {
+    preprocessing?: string[];
+    ocr_settings?: string[];
+    suggestions?: string[];
+    accuracy_gain?: number;
+    processing_time?: string;
+  };
 }
 
 interface ProcessingRoundsProps {
   rounds: ProcessingRound[];
   currentRound: number;
   targetAccuracy: number;
+}
+
+// Component for displaying improvement details in dialog
+function ImprovementDetailsDialog({ round }: { round: ProcessingRound }) {
+  const hasDetails = round.improvementDetails || round.improvements.length > 0;
+  
+  return (
+    <Dialog>
+      <DialogTrigger asChild>
+        <button 
+          className="inline-flex items-center gap-1 text-xs text-primary hover:text-primary/80 transition-colors"
+          data-testid={`button-improvements-${round.round}`}
+          disabled={!hasDetails}
+        >
+          <Eye className="w-3 h-3" />
+          View Details
+        </button>
+      </DialogTrigger>
+      <DialogContent className="max-w-2xl">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <TrendingUp className="w-5 h-5 text-primary" />
+            Round {round.round} - Improvement Details
+          </DialogTitle>
+        </DialogHeader>
+        
+        <div className="space-y-6">
+          {/* Summary */}
+          <div className="grid grid-cols-2 gap-4 p-4 bg-muted/30 rounded-lg">
+            <div>
+              <p className="text-sm font-medium text-muted-foreground">Accuracy Achieved</p>
+              <p className="text-lg font-bold text-primary">{round.accuracy.toFixed(1)}%</p>
+            </div>
+            <div>
+              <p className="text-sm font-medium text-muted-foreground">Processing Time</p>
+              <p className="text-lg font-bold">{round.duration || round.improvementDetails?.processing_time || 'N/A'}</p>
+            </div>
+          </div>
+
+          {/* Applied Improvements */}
+          {round.improvements.length > 0 && (
+            <div>
+              <h4 className="flex items-center gap-2 font-medium mb-3">
+                <Settings className="w-4 h-4" />
+                Applied Improvements
+              </h4>
+              <div className="flex flex-wrap gap-2">
+                {round.improvements.map((improvement, i) => (
+                  <Badge key={i} variant="outline" className="text-xs">
+                    {improvement}
+                  </Badge>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Detailed Improvements */}
+          {round.improvementDetails && (
+            <div className="space-y-4">
+              {round.improvementDetails.preprocessing && round.improvementDetails.preprocessing.length > 0 && (
+                <div>
+                  <h4 className="font-medium text-sm text-muted-foreground mb-2">Preprocessing Adjustments</h4>
+                  <ul className="space-y-1">
+                    {round.improvementDetails.preprocessing.map((item, i) => (
+                      <li key={i} className="text-sm flex items-start gap-2">
+                        <span className="w-1 h-1 bg-primary rounded-full mt-2 flex-shrink-0"></span>
+                        {item}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {round.improvementDetails.ocr_settings && round.improvementDetails.ocr_settings.length > 0 && (
+                <div>
+                  <h4 className="font-medium text-sm text-muted-foreground mb-2">OCR Configuration</h4>
+                  <ul className="space-y-1">
+                    {round.improvementDetails.ocr_settings.map((item, i) => (
+                      <li key={i} className="text-sm flex items-start gap-2">
+                        <span className="w-1 h-1 bg-chart-2 rounded-full mt-2 flex-shrink-0"></span>
+                        {item}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {round.improvementDetails.suggestions && round.improvementDetails.suggestions.length > 0 && (
+                <div>
+                  <h4 className="font-medium text-sm text-muted-foreground mb-2">AI Suggestions Applied</h4>
+                  <ul className="space-y-1">
+                    {round.improvementDetails.suggestions.map((item, i) => (
+                      <li key={i} className="text-sm flex items-start gap-2">
+                        <span className="w-1 h-1 bg-chart-3 rounded-full mt-2 flex-shrink-0"></span>
+                        {item}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {round.improvementDetails.accuracy_gain && (
+                <div className="p-3 bg-chart-1/10 border border-chart-1/20 rounded-lg">
+                  <p className="text-sm font-medium text-chart-1">
+                    Accuracy Gain: +{round.improvementDetails.accuracy_gain.toFixed(1)}%
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+
+          {!hasDetails && (
+            <div className="text-center py-8 text-muted-foreground">
+              <p>No improvement details available for this round.</p>
+            </div>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
 }
 
 export default function ProcessingRounds({ rounds, currentRound, targetAccuracy }: ProcessingRoundsProps) {
@@ -107,21 +236,26 @@ export default function ProcessingRounds({ rounds, currentRound, targetAccuracy 
             </div>
             
             {/* Improvements */}
-            {round.improvements.length > 0 && (
-              <div>
-                <p className="text-xs font-medium text-muted-foreground mb-2">Improvements Applied:</p>
-                <div className="flex flex-wrap gap-1">
-                  {round.improvements.map((improvement, i) => (
-                    <Badge 
-                      key={i} 
-                      variant="outline" 
-                      className="text-xs"
-                      data-testid={`badge-improvement-${round.round}-${i}`}
-                    >
-                      {improvement}
-                    </Badge>
-                  ))}
+            {(round.improvements.length > 0 || round.improvementDetails) && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-medium text-muted-foreground">Improvements Applied:</p>
+                  <ImprovementDetailsDialog round={round} />
                 </div>
+                {round.improvements.length > 0 && (
+                  <div className="flex flex-wrap gap-1">
+                    {round.improvements.map((improvement, i) => (
+                      <Badge 
+                        key={i} 
+                        variant="outline" 
+                        className="text-xs"
+                        data-testid={`badge-improvement-${round.round}-${i}`}
+                      >
+                        {improvement}
+                      </Badge>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </div>
