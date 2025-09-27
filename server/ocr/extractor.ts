@@ -1,6 +1,7 @@
 import OpenAI from 'openai';
 import fs from 'fs';
 import path from 'path';
+import pdf2pic from 'pdf2pic';
 
 // Initialize OpenAI client
 const openai = new OpenAI({
@@ -27,14 +28,21 @@ export async function extractText(
   try {
     console.log(`Extractor Agent - Round ${round}: Processing ${filename}`);
     
-    // Read the file
-    const fileBuffer = fs.readFileSync(filepath);
-    const base64Image = fileBuffer.toString('base64');
+    let base64Image: string;
+    let imageFormat: string;
     
-    // Determine file format for OpenAI
-    let imageFormat = 'jpeg';
-    if (mimetype === 'image/png') imageFormat = 'png';
-    else if (mimetype === 'application/pdf') imageFormat = 'jpeg'; // PDFs will need conversion
+    // Handle different file types
+    if (mimetype === 'application/pdf') {
+      // Convert PDF to image for OCR processing
+      const { base64, format } = await convertPdfToImage(filepath);
+      base64Image = base64;
+      imageFormat = format;
+    } else {
+      // Handle image files directly
+      const fileBuffer = fs.readFileSync(filepath);
+      base64Image = fileBuffer.toString('base64');
+      imageFormat = mimetype === 'image/png' ? 'png' : 'jpeg';
+    }
     
     // Build system prompt based on round and improvements
     let systemPrompt = `You are a specialized OCR Extractor Agent for Thai government documents. Your task is to:
@@ -59,6 +67,19 @@ Return the extracted text in markdown format to preserve structure.`;
       });
     }
 
+    // Validate base64 image before sending to OpenAI
+    if (!base64Image || base64Image.length === 0) {
+      throw new Error('Invalid base64 image data');
+    }
+    
+    // Ensure valid image format
+    if (!['png', 'jpeg'].includes(imageFormat)) {
+      throw new Error(`Invalid image format: ${imageFormat}`);
+    }
+    
+    const imageUrl = `data:image/${imageFormat};base64,${base64Image}`;
+    console.log(`Sending to OpenAI: image format=${imageFormat}, base64 length=${base64Image.length}`);
+    
     // Call OpenAI Vision API
     const response = await openai.chat.completions.create({
       model: "gpt-4o", // Using GPT-4 with vision
@@ -77,7 +98,7 @@ Return the extracted text in markdown format to preserve structure.`;
             {
               type: "image_url",
               image_url: {
-                url: `data:image/${imageFormat};base64,${base64Image}`,
+                url: imageUrl,
                 detail: "high" // High detail for better OCR accuracy
               }
             }
@@ -153,6 +174,79 @@ function detectDocumentType(text: string): string {
     return 'government_announcement';
   }
   return 'government_document';
+}
+
+async function convertPdfToImage(pdfPath: string): Promise<{ base64: string, format: string }> {
+  try {
+    console.log('Converting PDF to image for OCR processing...');
+    console.log('PDF path:', pdfPath);
+    
+    // Ensure temp directory exists
+    const tempDir = './temp/';
+    if (!fs.existsSync(tempDir)) {
+      fs.mkdirSync(tempDir, { recursive: true });
+    }
+    
+    // Generate unique filename for converted image
+    const outputFilename = `converted_${Date.now()}.png`;
+    const outputPath = path.join(tempDir, outputFilename);
+    
+    // Configure pdf2pic to convert first page of PDF to PNG file (not buffer)
+    const convertOptions = {
+      density: 300,                 // DPI for high quality
+      saveFilename: outputFilename.replace('.png', ''),  // Without extension
+      savePath: tempDir,            // Save path
+      format: "png",                // Output format
+      width: 2000,                  // Max width
+      height: 2000                  // Max height
+    };
+    
+    console.log('Starting PDF conversion with options:', convertOptions);
+    
+    // Convert PDF to file (not buffer for reliability)
+    const result = await pdf2pic.fromPath(pdfPath, convertOptions)(1);
+    
+    console.log('PDF conversion result:', result);
+    
+    // Check if the conversion created the expected file
+    const expectedPath = result.path || outputPath;
+    
+    if (!fs.existsSync(expectedPath)) {
+      throw new Error(`PDF conversion did not create expected output file: ${expectedPath}`);
+    }
+    
+    // Read the converted PNG file
+    console.log('Reading converted PNG file:', expectedPath);
+    const imageBuffer = fs.readFileSync(expectedPath);
+    
+    if (!imageBuffer || imageBuffer.length === 0) {
+      throw new Error('Converted PNG file is empty');
+    }
+    
+    // Convert buffer to base64
+    const base64Image = imageBuffer.toString('base64');
+    
+    // Validate base64 string
+    if (!base64Image || base64Image.length === 0) {
+      throw new Error('Failed to convert PNG buffer to base64');
+    }
+    
+    // Clean up the temporary converted file
+    try {
+      fs.unlinkSync(expectedPath);
+      console.log('Cleaned up temporary converted file');
+    } catch (cleanupError) {
+      console.warn('Failed to clean up temporary file:', cleanupError);
+    }
+    
+    console.log(`PDF successfully converted to PNG. File size: ${imageBuffer.length} bytes, Base64 length: ${base64Image.length}`);
+    return { base64: base64Image, format: 'png' };
+    
+  } catch (error) {
+    console.error('PDF conversion error:', error);
+    console.error('Error stack:', error instanceof Error ? error.stack : 'No stack trace');
+    throw new Error(`Failed to convert PDF to image: ${error instanceof Error ? error.message : 'Unknown error'}`);
+  }
 }
 
 function generateProcessingHints(text: string, round: number): string[] {
