@@ -51,7 +51,7 @@ export const verifierOutputSchema = z.object({
 });
 
 export const processingStatusSchema = z.object({
-  status: z.enum(["idle", "uploading", "extracting", "verifying", "completed", "error"]),
+  status: z.enum(["idle", "uploading", "extracting", "verifying", "tuning", "completed", "error"]),
   current_round: z.number(),
   accuracy: z.number(),
   message: z.string(),
@@ -60,11 +60,13 @@ export const processingStatusSchema = z.object({
 export const documentProcessResultSchema = z.object({
   doc_id: z.string(),
   filename: z.string(),
-  markdown: z.string(),
-  accuracy: z.number(),
-  rounds: z.number(),
-  diagnostics: z.record(z.any()),
-  meta: z.array(documentMetaSchema),
+  file_type: z.string(),
+  extracted_content: z.string(),
+  final_accuracy: z.number(),
+  rounds_completed: z.number(),
+  target_achieved: z.boolean(),
+  processing_rounds: z.array(z.record(z.any())),
+  metadata: z.record(z.any()),
 });
 
 // Type exports

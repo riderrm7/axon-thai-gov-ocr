@@ -5,7 +5,7 @@ import { randomUUID } from "crypto";
 import multer from "multer";
 import path from "path";
 import fs from "fs";
-import { processDocument } from "./ocr/orchestrator";
+import { processDocument } from "./ocr";
 
 // Configure multer for file uploads
 const upload = multer({
@@ -56,7 +56,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       // Start processing in background
       processDocument(docId, filepath, filename, mimetype)
-        .then(async (result) => {
+        .then(async (result: any) => {
           await storage.saveDocument(result);
           await storage.updateProcessingStatus(docId, {
             status: 'completed',
@@ -65,7 +65,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
             message: 'Document processing completed successfully'
           });
         })
-        .catch(async (error) => {
+        .catch(async (error: any) => {
           console.error('Document processing failed:', error);
           await storage.updateProcessingStatus(docId, {
             status: 'error',
