@@ -157,124 +157,151 @@ export default function FieldSeparatedView({ markdown, filename, accuracy }: Fie
   );
 }
 
+// Helper function to clean markdown formatting from text
+function cleanMarkdownText(text: string): string {
+  return text
+    // Remove markdown formatting
+    .replace(/\*\*([^*]+)\*\*/g, '$1')  // Bold text
+    .replace(/\*([^*]+)\*/g, '$1')      // Italic text
+    .replace(/`([^`]+)`/g, '$1')        // Code text
+    .replace(/~~([^~]+)~~/g, '$1')      // Strikethrough
+    .replace(/#{1,6}\s*/g, '')          // Headers
+    .replace(/^\s*[-*+]\s+/gm, '')      // Unordered list markers
+    .replace(/^\s*\d+\.\s+/gm, '')      // Ordered list markers
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')  // Links
+    .replace(/!\[([^\]]*)\]\([^)]+\)/g, '$1') // Images
+    .replace(/\|([^|]+)\|/g, '$1')      // Table cells
+    .replace(/^\s*[|>]\s*/gm, '')       // Table and blockquote markers
+    .replace(/\s+/g, ' ')               // Multiple spaces to single
+    .trim();
+}
+
 // Helper function to parse markdown and extract structured fields
 function parseMarkdownToFields(markdown: string): ExtractedField[] {
   const fields: ExtractedField[] = [];
   
-  // Document number/reference patterns
-  const refMatches = markdown.match(/(?:ที่|เลขที่|หมายเลข)\s*([^\n]+)/gi);
-  if (refMatches) {
-    refMatches.forEach(match => {
-      const value = match.split(/ที่|เลขที่|หมายเลข/i)[1]?.trim();
-      if (value) {
-        fields.push({
-          label: 'เลขที่เอกสาร / Document Number',
-          value,
-          type: 'reference',
-          confidence: 0.9
-        });
-      }
-    });
+  // Document number/reference patterns with better capture groups
+  const refPattern = /(?:(?:\*\*)?(?:ที่|เลขที่|หมายเลข)(?:\*\*)?\s*)([^\n]+)/gi;
+  let refMatch;
+  while ((refMatch = refPattern.exec(markdown)) !== null) {
+    const value = cleanMarkdownText(refMatch[1]);
+    if (value && value.length > 2) {
+      fields.push({
+        label: 'เลขที่เอกสาร / Document Number',
+        value,
+        type: 'reference',
+        confidence: 0.9
+      });
+    }
   }
 
-  // Date patterns
-  const dateMatches = markdown.match(/(?:ลงวันที่|วันที่|ณ วันที่)\s*([^\n]+)/gi);
-  if (dateMatches) {
-    dateMatches.forEach(match => {
-      const value = match.split(/ลงวันที่|วันที่|ณ วันที่/i)[1]?.trim();
-      if (value) {
-        fields.push({
-          label: 'วันที่ / Date',
-          value,
-          type: 'date',
-          confidence: 0.85
-        });
-      }
-    });
+  // Date patterns with better capture
+  const datePattern = /(?:(?:\*\*)?(?:ลงวันที่|วันที่|ณ วันที่)(?:\*\*)?\s*)([^\n]+)/gi;
+  let dateMatch;
+  while ((dateMatch = datePattern.exec(markdown)) !== null) {
+    const value = cleanMarkdownText(dateMatch[1]);
+    if (value && value.length > 3) {
+      fields.push({
+        label: 'วันที่ / Date',
+        value,
+        type: 'date',
+        confidence: 0.85
+      });
+    }
   }
 
-  // Subject patterns
-  const subjectMatches = markdown.match(/(?:เรื่อง|หัวข้อ)\s*([^\n]+)/gi);
-  if (subjectMatches) {
-    subjectMatches.forEach(match => {
-      const value = match.split(/เรื่อง|หัวข้อ/i)[1]?.trim();
-      if (value) {
-        fields.push({
-          label: 'เรื่อง / Subject',
-          value,
-          type: 'text',
-          confidence: 0.88
-        });
-      }
-    });
+  // Subject patterns with better capture
+  const subjectPattern = /(?:(?:\*\*)?(?:เรื่อง|หัวข้อ)(?:\*\*)?\s*)([^\n]+)/gi;
+  let subjectMatch;
+  while ((subjectMatch = subjectPattern.exec(markdown)) !== null) {
+    const value = cleanMarkdownText(subjectMatch[1]);
+    if (value && value.length > 3) {
+      fields.push({
+        label: 'เรื่อง / Subject',
+        value,
+        type: 'text',
+        confidence: 0.88
+      });
+    }
   }
 
-  // Recipient patterns
-  const recipientMatches = markdown.match(/(?:เรียน|ถึง)\s*([^\n]+)/gi);
-  if (recipientMatches) {
-    recipientMatches.forEach(match => {
-      const value = match.split(/เรียน|ถึง/i)[1]?.trim();
-      if (value) {
-        fields.push({
-          label: 'ผู้รับ / Recipient',
-          value,
-          type: 'person',
-          confidence: 0.82
-        });
-      }
-    });
+  // Recipient patterns with better capture
+  const recipientPattern = /(?:(?:\*\*)?(?:เรียน|ถึง)(?:\*\*)?\s*)([^\n]+)/gi;
+  let recipientMatch;
+  while ((recipientMatch = recipientPattern.exec(markdown)) !== null) {
+    const value = cleanMarkdownText(recipientMatch[1]);
+    if (value && value.length > 2) {
+      fields.push({
+        label: 'ผู้รับ / Recipient',
+        value,
+        type: 'person',
+        confidence: 0.82
+      });
+    }
   }
 
-  // Organization patterns
-  const orgMatches = markdown.match(/(?:กระทรวง|กรม|องค์การ|หน่วยงาน)([^\n,]+)/gi);
-  if (orgMatches) {
-    orgMatches.forEach(match => {
+  // Organization patterns with better capture
+  const orgPattern = /((?:กระทรวง|กรม|องค์การ|หน่วยงาน)[^\n,]+)/gi;
+  let orgMatch;
+  while ((orgMatch = orgPattern.exec(markdown)) !== null) {
+    const value = cleanMarkdownText(orgMatch[1]);
+    if (value && value.length > 5) {
       fields.push({
         label: 'หน่วยงาน / Organization',
-        value: match.trim(),
+        value,
         type: 'organization',
         confidence: 0.75
       });
-    });
+    }
   }
 
-  // Signature patterns
-  const signatureMatches = markdown.match(/(?:ลงชื่อ|ลงนาม)\s*\n?\s*\(([^)]+)\)/gi);
-  if (signatureMatches) {
-    signatureMatches.forEach(match => {
-      const value = match.match(/\(([^)]+)\)/)?.[1]?.trim();
-      if (value) {
-        fields.push({
-          label: 'ผู้ลงนาม / Signatory',
-          value,
-          type: 'person',
-          confidence: 0.8
-        });
+  // Signature patterns with better capture
+  const signaturePattern = /(?:ลงชื่อ|ลงนาม)\s*\n?\s*\(([^)]+)\)/gi;
+  let signatureMatch;
+  while ((signatureMatch = signaturePattern.exec(markdown)) !== null) {
+    const value = cleanMarkdownText(signatureMatch[1]);
+    if (value && value.length > 2) {
+      fields.push({
+        label: 'ผู้ลงนาม / Signatory',
+        value,
+        type: 'person',
+        confidence: 0.8
+      });
+    }
+  }
+
+  // Phone number patterns with better validation
+  const phonePattern = /(?:โทร|โทรศัพท์|Tel)\s*[:.]?\s*([\d\s\-()]+)/gi;
+  let phoneMatch;
+  while ((phoneMatch = phonePattern.exec(markdown)) !== null) {
+    const value = cleanMarkdownText(phoneMatch[1]).replace(/[^0-9\-()]/g, '');
+    if (value && value.length >= 8) {
+      fields.push({
+        label: 'หมายเลขโทรศัพท์ / Phone Number',
+        value,
+        type: 'number',
+        confidence: 0.78
+      });
+    }
+  }
+
+  // Address patterns with better capture and validation
+  const addressPattern = /(?:ที่อยู่|สถานที่)\s*([^\n]+)|(?:แขวง|เขต|จังหวัด|อำเภอ|ตำบล)([^\n,]+)/gi;
+  const addressParts: string[] = [];
+  let addressMatch;
+  while ((addressMatch = addressPattern.exec(markdown)) !== null) {
+    const captured = addressMatch[1] || addressMatch[2];
+    if (captured) {
+      const cleaned = cleanMarkdownText(captured);
+      if (cleaned.length > 3) {
+        addressParts.push(cleaned);
       }
-    });
+    }
   }
-
-  // Phone number patterns
-  const phoneMatches = markdown.match(/(?:โทร|โทรศัพท์|Tel)\s*[:.]?\s*([\d\s\-()]+)/gi);
-  if (phoneMatches) {
-    phoneMatches.forEach(match => {
-      const value = match.split(/โทร|โทรศัพท์|Tel/i)[1]?.replace(/[:.]/, '').trim();
-      if (value && value.length > 6) {
-        fields.push({
-          label: 'หมายเลขโทรศัพท์ / Phone Number',
-          value,
-          type: 'number',
-          confidence: 0.78
-        });
-      }
-    });
-  }
-
-  // Address patterns (simple detection)
-  const addressMatches = markdown.match(/(?:ที่อยู่|สถานที่|แขวง|เขต|จังหวัด|อำเภอ|ตำบล)([^\n]+)/gi);
-  if (addressMatches && addressMatches.length > 0) {
-    const combinedAddress = addressMatches.join(' ').trim();
-    if (combinedAddress.length > 10) {
+  
+  if (addressParts.length > 0) {
+    const combinedAddress = addressParts.join(' ').trim();
+    if (combinedAddress.length > 15) {
       fields.push({
         label: 'ที่อยู่ / Address',
         value: combinedAddress,
@@ -284,5 +311,13 @@ function parseMarkdownToFields(markdown: string): ExtractedField[] {
     }
   }
 
-  return fields;
+  // Remove duplicate fields based on similar values
+  const uniqueFields = fields.filter((field, index, arr) => {
+    return !arr.slice(0, index).some(prevField => 
+      prevField.label === field.label && 
+      prevField.value.toLowerCase() === field.value.toLowerCase()
+    );
+  });
+
+  return uniqueFields;
 }

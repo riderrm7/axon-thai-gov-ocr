@@ -26,6 +26,7 @@ export default function ProcessingDashboard({ onStatusChange }: ProcessingDashbo
   const [processingCompleted, setProcessingCompleted] = useState(false);
   const [currentDocId, setCurrentDocId] = useState<string | null>(null);
   const [processingRounds, setProcessingRounds] = useState<any[]>([]);
+  const [demoMode, setDemoMode] = useState(false);
   const { toast } = useToast();
   
   // Polling for status updates
@@ -266,6 +267,25 @@ export default function ProcessingDashboard({ onStatusChange }: ProcessingDashbo
             <p className="text-muted-foreground">
               Upload a Thai government document (PDF, PNG, or JPG) to begin OCR processing
             </p>
+            <div className="flex justify-center mt-4">
+              <button
+                onClick={() => {
+                  setDemoMode(true);
+                  setProcessingCompleted(true);
+                  setCurrentAccuracy(87.1);
+                  setCurrentRound(3);
+                  setFinalMarkdown(sampleMarkdown);
+                  setProcessingRounds(mockRounds);
+                  setSelectedFile(new File(['demo'], 'sample-document.pdf', { type: 'application/pdf' }));
+                  setExtractorStatus('completed');
+                  setVerifierStatus('completed');
+                }}
+                className="px-4 py-2 text-sm bg-primary text-primary-foreground rounded-md hover:bg-primary/90 transition-colors"
+                data-testid="button-demo-mode"
+              >
+                View Demo Results
+              </button>
+            </div>
           </div>
           
           <FileUploadZone
@@ -338,8 +358,9 @@ export default function ProcessingDashboard({ onStatusChange }: ProcessingDashbo
               status: round.round < currentRound ? 'completed' as const : 
                      round.round === currentRound && isProcessing ? 'running' as const : 'pending' as const,
               accuracy: round.accuracy || 0,
-              improvements: round.improvements_applied || [],
-              duration: round.processing_time ? '30s' : undefined
+              improvements: round.improvements || round.improvements_applied || [],
+              duration: round.duration || (round.processing_time ? '30s' : undefined),
+              improvementDetails: round.improvementDetails
             })) : [
               {
                 round: 1,

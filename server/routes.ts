@@ -41,10 +41,66 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).json({ error: 'No file uploaded' });
       }
 
+      const { originalname, mimetype, size, path: filepath } = req.file;
+      
+      // Additional file validation beyond multer
+      const minSize = 1024; // 1KB minimum for valid images
+      if (size < minSize) {
+        // Clean up uploaded file
+        try {
+          fs.unlinkSync(filepath);
+        } catch (cleanupError) {
+          console.warn('Failed to cleanup undersized file:', cleanupError);
+        }
+        return res.status(400).json({ 
+          error: 'File too small. Minimum size is 1KB for valid images.' 
+        });
+      }
+
+      // Additional validation for image files to prevent OpenAI errors
+      if (mimetype.startsWith('image/')) {
+        try {
+          const fileBuffer = fs.readFileSync(filepath);
+          const base64 = fileBuffer.toString('base64');
+          
+          // Check for valid image headers
+          const validHeaders = {
+            'image/png': 'iVBORw0KGgo',
+            'image/jpeg': '/9j/'
+          };
+          
+          const expectedHeader = validHeaders[mimetype as keyof typeof validHeaders];
+          if (expectedHeader && !base64.startsWith(expectedHeader)) {
+            // Clean up uploaded file
+            try {
+              fs.unlinkSync(filepath);
+            } catch (cleanupError) {
+              console.warn('Failed to cleanup invalid image file:', cleanupError);
+            }
+            return res.status(400).json({ 
+              error: `Invalid ${mimetype.split('/')[1].toUpperCase()} file format. Please upload a valid image file.` 
+            });
+          }
+          
+          console.log('Image validated successfully:', { originalname, mimetype, size, base64Length: base64.length });
+        } catch (validationError) {
+          console.error('Image validation error:', validationError);
+          // Clean up uploaded file
+          try {
+            fs.unlinkSync(filepath);
+          } catch (cleanupError) {
+            console.warn('Failed to cleanup invalid file:', cleanupError);
+          }
+          return res.status(400).json({ 
+            error: 'Unable to validate image file. Please try uploading a different file.' 
+          });
+        }
+      }
+
+      console.log('File uploaded and validated:', { originalname, mimetype, size, filepath });
+
       const docId = randomUUID();
-      const filename = req.file.originalname;
-      const filepath = req.file.path;
-      const mimetype = req.file.mimetype;
+      const filename = originalname;
 
       // Initialize processing status
       await storage.updateProcessingStatus(docId, {
