@@ -37,16 +37,35 @@ export async function extractText(
       const { base64Images, format, pageCount } = await convertPdfToImages(filepath);
       console.log(`Processing PDF with ${pageCount} pages`);
       
-      // Process all pages and combine results
-      const pageTexts: string[] = [];
-      for (let pageIndex = 0; pageIndex < base64Images.length; pageIndex++) {
-        const pageBase64 = base64Images[pageIndex];
+      // Process all pages in parallel using Promise.all()
+      console.log(`Starting parallel processing of ${pageCount} pages`);
+      
+      const pagePromises = base64Images.map(async (pageBase64, pageIndex) => {
         console.log(`Extracting text from page ${pageIndex + 1}/${pageCount}`);
-        
         const pageText = await extractTextFromSingleImage(pageBase64, format, filename, round, improvements, pageIndex + 1);
-        if (pageText.trim()) {
-          pageTexts.push(`## Page ${pageIndex + 1}\n\n${pageText}`);
+        return {
+          pageIndex,
+          pageText: pageText.trim()
+        };
+      });
+
+      // Wait for all pages to complete processing
+      const pageResults = await Promise.all(pagePromises);
+      
+      console.log(`Parallel processing completed for ${pageResults.length} pages`)
+      
+      // Process results and combine texts
+      const pageTexts: string[] = [];
+      
+      for (const result of pageResults) {
+        if (result.pageText) {
+          pageTexts.push(`## Page ${result.pageIndex + 1}\n\n${result.pageText}`);
         }
+      }
+      
+      // Ensure we have at least one successful page
+      if (pageTexts.length === 0) {
+        throw new Error('All pages failed to extract text or returned empty content');
       }
       
       // Combine all page texts
