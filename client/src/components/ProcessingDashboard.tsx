@@ -320,7 +320,7 @@ export default function ProcessingDashboard({ onStatusChange }: ProcessingDashbo
             <CardContent>
               <AccuracyMeter 
                 accuracy={currentAccuracy}
-                threshold={90}
+                threshold={97}
                 size="lg"
               />
             </CardContent>
@@ -371,7 +371,7 @@ export default function ProcessingDashboard({ onStatusChange }: ProcessingDashbo
               }
             ]}
             currentRound={currentRound}
-            targetAccuracy={90}
+            targetAccuracy={97}
           />
         </div>
         

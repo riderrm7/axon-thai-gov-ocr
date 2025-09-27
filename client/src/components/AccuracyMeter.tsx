@@ -11,7 +11,7 @@ interface AccuracyMeterProps {
 
 export default function AccuracyMeter({ 
   accuracy, 
-  threshold = 90, 
+  threshold = 97, 
   size = 'md',
   showLabel = true 
 }: AccuracyMeterProps) {

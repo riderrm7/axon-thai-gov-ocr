@@ -4,7 +4,7 @@ import { type DocumentProcessResult } from '@shared/schema';
 import fs from 'fs';
 
 const MAX_ROUNDS = 5;
-const TARGET_ACCURACY = 90;
+const TARGET_ACCURACY = 97;
 const MIN_IMPROVEMENT = 2; // Minimum accuracy improvement to continue
 
 export async function processDocument(

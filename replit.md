@@ -1,6 +1,6 @@
 # Overview
 
-This is a Thai Government Documents OCR Web Application that uses AI-powered agents to extract and verify text from government documents with high accuracy. The system employs a multi-agent architecture with an Orchestrator managing Extractor and Verifier agents that iteratively process documents until achieving ≥90% accuracy.
+This is a Thai Government Documents OCR Web Application that uses AI-powered agents to extract and verify text from government documents with high accuracy. The system employs a multi-agent architecture with an Orchestrator managing Extractor and Verifier agents that iteratively process documents until achieving ≥97% accuracy.
 
 The application processes PDF, PNG, and JPG files containing Thai text and numerals (including Thai digits ๐-๙), converting them to structured Markdown while preserving the original document formatting and layout.
 
@@ -28,7 +28,7 @@ Preferred communication style: Simple, everyday language.
 - **Orchestrator**: Coordinates processing rounds and manages the extraction workflow
 - **Extractor Agent**: Uses OpenAI Vision API to extract text from documents with Thai language optimization
 - **Verifier Agent**: Analyzes extraction quality and provides improvement suggestions
-- **Auto-Tuning**: Iterative refinement process that continues until 90% accuracy threshold is met
+- **Auto-Tuning**: Iterative refinement process that continues until 97% accuracy threshold is met
 
 ## Data Processing Flow
 1. Document upload and validation (PDF/PNG/JPG, max 10MB)
