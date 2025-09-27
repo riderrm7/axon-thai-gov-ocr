@@ -33,10 +33,44 @@ export async function extractText(
     
     // Handle different file types
     if (mimetype === 'application/pdf') {
-      // Convert PDF to image for OCR processing
-      const { base64, format } = await convertPdfToImage(filepath);
-      base64Image = base64;
-      imageFormat = format;
+      // Convert PDF to images for multi-page OCR processing
+      const { base64Images, format, pageCount } = await convertPdfToImages(filepath);
+      console.log(`Processing PDF with ${pageCount} pages`);
+      
+      // Process all pages and combine results
+      const pageTexts: string[] = [];
+      for (let pageIndex = 0; pageIndex < base64Images.length; pageIndex++) {
+        const pageBase64 = base64Images[pageIndex];
+        console.log(`Extracting text from page ${pageIndex + 1}/${pageCount}`);
+        
+        const pageText = await extractTextFromSingleImage(pageBase64, format, filename, round, improvements, pageIndex + 1);
+        if (pageText.trim()) {
+          pageTexts.push(`## Page ${pageIndex + 1}\n\n${pageText}`);
+        }
+      }
+      
+      // Combine all page texts
+      const combinedText = pageTexts.join('\n\n---\n\n');
+      
+      // Estimate confidence based on combined content
+      const confidence = calculateExtractionConfidence(combinedText, round);
+      
+      // Detect metadata from combined content
+      const metadata = {
+        language_detected: detectLanguage(combinedText),
+        document_type: detectDocumentType(combinedText),
+        processing_hints: generateProcessingHints(combinedText, round),
+        page_count: pageCount
+      };
+
+      console.log(`Extractor Agent - Round ${round}: Completed PDF with ${pageCount} pages, confidence ${confidence.toFixed(2)}`);
+      
+      return {
+        extracted_text: combinedText,
+        confidence: confidence,
+        metadata
+      };
+      
     } else {
       // Handle image files directly
       const fileBuffer = fs.readFileSync(filepath);
@@ -176,9 +210,9 @@ function detectDocumentType(text: string): string {
   return 'government_document';
 }
 
-async function convertPdfToImage(pdfPath: string): Promise<{ base64: string, format: string }> {
+async function convertPdfToImages(pdfPath: string): Promise<{ base64Images: string[], format: string, pageCount: number }> {
   try {
-    console.log('Converting PDF to image for OCR processing...');
+    console.log('Converting PDF to images for multi-page OCR processing...');
     console.log('PDF path:', pdfPath);
     
     // Ensure temp directory exists
@@ -187,65 +221,179 @@ async function convertPdfToImage(pdfPath: string): Promise<{ base64: string, for
       fs.mkdirSync(tempDir, { recursive: true });
     }
     
-    // Generate unique filename for converted image
-    const outputFilename = `converted_${Date.now()}.png`;
-    const outputPath = path.join(tempDir, outputFilename);
+    // Generate unique filename base for converted images
+    const baseFilename = `converted_${Date.now()}`;
     
-    // Configure pdf2pic to convert first page of PDF to PNG file (not buffer)
+    // Configure pdf2pic to convert all pages of PDF to PNG files
     const convertOptions = {
       density: 300,                 // DPI for high quality
-      saveFilename: outputFilename.replace('.png', ''),  // Without extension
+      saveFilename: baseFilename,   // Base filename
       savePath: tempDir,            // Save path
       format: "png",                // Output format
       width: 2000,                  // Max width
       height: 2000                  // Max height
     };
     
-    console.log('Starting PDF conversion with options:', convertOptions);
+    console.log('Starting multi-page PDF conversion with options:', convertOptions);
     
-    // Convert PDF to file (not buffer for reliability)
-    const result = await pdf2pic.fromPath(pdfPath, convertOptions)(1);
+    // Convert all pages of PDF (use -1 to convert all pages)
+    const converter = pdf2pic.fromPath(pdfPath, convertOptions);
+    const results = await converter.bulk(-1); // -1 means all pages
     
-    console.log('PDF conversion result:', result);
+    console.log(`PDF conversion completed. Found ${results.length} pages`);
     
-    // Check if the conversion created the expected file
-    const expectedPath = result.path || outputPath;
-    
-    if (!fs.existsSync(expectedPath)) {
-      throw new Error(`PDF conversion did not create expected output file: ${expectedPath}`);
+    if (!results || results.length === 0) {
+      throw new Error('PDF conversion returned no pages');
     }
     
-    // Read the converted PNG file
-    console.log('Reading converted PNG file:', expectedPath);
-    const imageBuffer = fs.readFileSync(expectedPath);
+    const base64Images: string[] = [];
+    const cleanupPaths: string[] = [];
     
-    if (!imageBuffer || imageBuffer.length === 0) {
-      throw new Error('Converted PNG file is empty');
+    // Process each converted page
+    for (let i = 0; i < results.length; i++) {
+      const result = results[i];
+      console.log(`Processing page ${i + 1}, result:`, result);
+      
+      if (!result.path || !fs.existsSync(result.path)) {
+        console.warn(`Page ${i + 1} conversion failed or file missing: ${result.path}`);
+        continue;
+      }
+      
+      // Read the converted PNG file
+      console.log(`Reading converted PNG file for page ${i + 1}: ${result.path}`);
+      const imageBuffer = fs.readFileSync(result.path);
+      
+      if (!imageBuffer || imageBuffer.length === 0) {
+        console.warn(`Page ${i + 1} PNG file is empty: ${result.path}`);
+        continue;
+      }
+      
+      // Convert buffer to base64
+      const base64Image = imageBuffer.toString('base64');
+      
+      if (!base64Image || base64Image.length === 0) {
+        console.warn(`Page ${i + 1} failed to convert to base64`);
+        continue;
+      }
+      
+      base64Images.push(base64Image);
+      cleanupPaths.push(result.path);
+      
+      console.log(`Page ${i + 1} successfully processed. File size: ${imageBuffer.length} bytes, Base64 length: ${base64Image.length}`);
     }
     
-    // Convert buffer to base64
-    const base64Image = imageBuffer.toString('base64');
-    
-    // Validate base64 string
-    if (!base64Image || base64Image.length === 0) {
-      throw new Error('Failed to convert PNG buffer to base64');
+    // Clean up temporary converted files
+    for (const filePath of cleanupPaths) {
+      try {
+        fs.unlinkSync(filePath);
+        console.log(`Cleaned up temporary file: ${filePath}`);
+      } catch (cleanupError) {
+        console.warn(`Failed to clean up temporary file ${filePath}:`, cleanupError);
+      }
     }
     
-    // Clean up the temporary converted file
-    try {
-      fs.unlinkSync(expectedPath);
-      console.log('Cleaned up temporary converted file');
-    } catch (cleanupError) {
-      console.warn('Failed to clean up temporary file:', cleanupError);
+    if (base64Images.length === 0) {
+      throw new Error('No pages could be successfully converted from PDF');
     }
     
-    console.log(`PDF successfully converted to PNG. File size: ${imageBuffer.length} bytes, Base64 length: ${base64Image.length}`);
-    return { base64: base64Image, format: 'png' };
+    console.log(`PDF successfully converted to ${base64Images.length} PNG images from ${results.length} total pages`);
+    return { base64Images, format: 'png', pageCount: base64Images.length };
     
   } catch (error) {
     console.error('PDF conversion error:', error);
     console.error('Error stack:', error instanceof Error ? error.stack : 'No stack trace');
-    throw new Error(`Failed to convert PDF to image: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    throw new Error(`Failed to convert PDF to images: ${error instanceof Error ? error.message : 'Unknown error'}`);
+  }
+}
+
+async function extractTextFromSingleImage(
+  base64Image: string,
+  imageFormat: string,
+  filename: string,
+  round: number,
+  improvements: string[],
+  pageNumber?: number
+): Promise<string> {
+  try {
+    console.log(`Extracting text from ${pageNumber ? `page ${pageNumber}` : 'image'} - Round ${round}`);
+    
+    // Build system prompt
+    let systemPrompt = `You are a specialized OCR Extractor Agent for Thai government documents. Your task is to:
+
+1. Extract ALL text content from the document with maximum accuracy
+2. Preserve the original Thai script, numbers, and formatting
+3. Maintain document structure (headers, paragraphs, tables, lists)
+4. Pay special attention to:
+   - Thai numerals (๐๑๒๓๔๕๖๗๘๙)
+   - Government document formatting
+   - Official seals and letterheads
+   - Dates and reference numbers
+   - Tables and structured data
+
+Return the extracted text in markdown format to preserve structure.`;
+
+    if (pageNumber) {
+      systemPrompt += `\n\nYou are processing page ${pageNumber} of a multi-page document.`;
+    }
+
+    // Add round-specific improvements
+    if (round > 1 && improvements.length > 0) {
+      systemPrompt += `\n\nROUND ${round} IMPROVEMENTS:\n`;
+      improvements.forEach(improvement => {
+        systemPrompt += `- ${improvement}\n`;
+      });
+    }
+
+    // Validate base64 image before sending to OpenAI
+    if (!base64Image || base64Image.length === 0) {
+      throw new Error('Invalid base64 image data');
+    }
+    
+    // Ensure valid image format
+    if (!['png', 'jpeg'].includes(imageFormat)) {
+      throw new Error(`Invalid image format: ${imageFormat}`);
+    }
+    
+    const imageUrl = `data:image/${imageFormat};base64,${base64Image}`;
+    console.log(`Sending to OpenAI: image format=${imageFormat}, base64 length=${base64Image.length}`);
+    
+    // Call OpenAI Vision API
+    const response = await openai.chat.completions.create({
+      model: "gpt-4o", // Using GPT-4 with vision
+      messages: [
+        {
+          role: "system",
+          content: systemPrompt
+        },
+        {
+          role: "user",
+          content: [
+            {
+              type: "text",
+              text: `Please extract all text from this Thai government document${pageNumber ? ` (page ${pageNumber})` : ''}. This is processing round ${round}.`
+            },
+            {
+              type: "image_url",
+              image_url: {
+                url: imageUrl,
+                detail: "high" // High detail for better OCR accuracy
+              }
+            }
+          ]
+        }
+      ],
+      max_tokens: 4000,
+      temperature: 0.1 // Low temperature for consistent OCR output
+    });
+
+    const extractedText = response.choices[0]?.message?.content || '';
+    console.log(`Extracted ${extractedText.length} characters from ${pageNumber ? `page ${pageNumber}` : 'image'}`);
+    
+    return extractedText;
+    
+  } catch (error) {
+    console.error(`Error extracting text from ${pageNumber ? `page ${pageNumber}` : 'image'}:`, error);
+    throw error;
   }
 }
 
