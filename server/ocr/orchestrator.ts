@@ -74,11 +74,24 @@ export async function processDocument(
         break;
       }
       
-      // Check if we're making progress
+      // Enhanced early termination logic - check if we're making meaningful progress
       if (currentRound > 1) {
+        // Enhanced plateau detection: check if accuracy has been stagnant for multiple rounds
+        if (currentRound >= 3) {
+          const lastThreeAccuracies = allRounds.slice(-3).map(r => r.accuracy);
+          const accuracyRange = Math.max(...lastThreeAccuracies) - Math.min(...lastThreeAccuracies);
+          
+          // If accuracy varies by less than 1% over last 3 rounds, we've likely plateaued
+          if (accuracyRange < 1.0) {
+            console.log(`\n🔄 ACCURACY PLATEAU DETECTED: Range ${accuracyRange.toFixed(1)}% over last 3 rounds`);
+            break;
+          }
+        }
+        
         const previousAccuracy = allRounds[currentRound - 2]?.accuracy || 0;
         const improvement = currentAccuracy - previousAccuracy;
         
+        // Check for minimal improvement between consecutive rounds
         if (improvement < MIN_IMPROVEMENT) {
           console.log(`\n📈 MINIMAL IMPROVEMENT: ${improvement.toFixed(1)}% < ${MIN_IMPROVEMENT}%`);
           break;
