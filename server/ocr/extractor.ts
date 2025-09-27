@@ -245,12 +245,12 @@ async function convertPdfToImages(pdfPath: string): Promise<{ base64Images: stri
     
     // Configure pdf2pic to convert all pages of PDF to PNG files
     const convertOptions = {
-      density: 300,                 // DPI for high quality
+      density: 200,                 // Reduced DPI for faster processing while maintaining quality
       saveFilename: baseFilename,   // Base filename
       savePath: tempDir,            // Save path
       format: "png",                // Output format
-      width: 2000,                  // Max width
-      height: 2000                  // Max height
+      // Removed width/height constraints to maintain full resolution at 200 DPI
+      // This ensures Thai text remains clear for accurate OCR
     };
     
     console.log('Starting multi-page PDF conversion with options:', convertOptions);
